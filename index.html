@@ -74,7 +74,13 @@
     if(!kv) return; var i = kv.indexOf("="); q[decodeURIComponent(kv.slice(0,i))] = decodeURIComponent(kv.slice(i+1));
   });
   var demo = !q.p;
-  if (q.wait) { document.getElementById("sig").style.display="none"; document.getElementById("waitbox").style.display="block"; return; }
+  if (q.wait) {
+    document.getElementById("sig").style.display="none";
+    var wb = document.getElementById("waitbox"); wb.style.display="block";
+    if (q.stop) wb.innerHTML = '<div class="dot">🛑</div><h2>Стоп на сегодня</h2><p class="note">Несколько проигрышей подряд. Лучше остановиться и не отыгрываться.<br>Сигналы снова будут завтра с 00:00.</p>';
+    else if (q.closed) wb.querySelector("p").innerHTML = "Бот ищет для вас подходящую сделку…<br>Сейчас выходные — валютный рынок откроется в понедельник в 00:00.";
+    return;
+  }
   var now = Date.now()/1000;
   var p = q.p || "EUR/AUD", d = +(q.d || 1), wr = +(q.wr || 63), n = +(q.n || 158), e = +(q.e || 5);
   var t0 = +(q.t0 || now), end = +(q.end || (now + e*60)), res = q.res || "";
