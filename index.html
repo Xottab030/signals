@@ -32,6 +32,7 @@
   .res.w{display:block;background:#123d26;color:#86efac}
   .res.l{display:block;background:#4a1518;color:#fca5a5}
   .res.t{display:block;background:#2b3440;color:#cbd5e1}
+  .test{border-radius:12px;padding:8px;text-align:center;font-size:14px;font-weight:700;background:#713f12;color:#fde68a;display:none}
   .go{border-radius:14px;padding:12px;text-align:center;font-size:19px;font-weight:800}
   .go.ok{background:#14532d;color:#bbf7d0}
   .go.late{background:#7f1d1d;color:#fecaca}
@@ -45,6 +46,7 @@
 <body>
 <div class="wrap" id="sig">
   <div class="top"><span id="time"></span><span>Честные сигналы</span></div>
+  <div class="test" id="test">🧪 ТЕСТ — только для демо-счёта</div>
   <div class="pair" id="pair">EUR/AUD</div>
   <div class="kind" id="kind">💱 Валюта</div>
   <div class="big" id="big">
@@ -91,6 +93,7 @@
   var t0 = +(q.t0 || now), end = +(q.end || (now + e*60)), res = q.res || "";
   var $ = function(id){return document.getElementById(id)};
   $("pair").textContent = p;
+  if (q.test) $("test").style.display = "block";
   $("kind").textContent = /USDT$/.test(p) ? "🪙 Крипта" : (/XAU/.test(p) ? "🥇 Золото" : "💱 Валюта");
   $("big").className = "big " + (d > 0 ? "up" : "dn");
   $("arrow").textContent = d > 0 ? "⬆" : "⬇";
