@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<title>Честные сигналы</title>
+<script src="https://telegram.org/js/telegram-web-app.js"></script>
+<style>
+  :root{--bg:#17212b;--card:#1f2c3a;--text:#f2f5f7;--muted:#8a9bab;--up:#22c55e;--dn:#ef4444;--warn:#f59e0b}
+  *{box-sizing:border-box}
+  html,body{margin:0;background:var(--bg);color:var(--text);font:16px/1.4 -apple-system,"Segoe UI",Roboto,Arial,sans-serif}
+  .wrap{max-width:460px;margin:0 auto;padding:18px 16px 28px;display:flex;flex-direction:column;gap:14px;min-height:100vh}
+  .top{display:flex;justify-content:space-between;align-items:center;color:var(--muted);font-size:14px}
+  .pair{font-size:30px;font-weight:800;letter-spacing:.02em;text-align:center;margin-top:6px}
+  .kind{text-align:center;color:var(--muted);font-size:14px;margin-top:-8px}
+  .big{border-radius:22px;padding:26px 16px 22px;text-align:center;background:var(--card);position:relative;overflow:hidden}
+  .big.up{background:linear-gradient(160deg,#0d4f2c,#16a34a)}
+  .big.dn{background:linear-gradient(160deg,#5c1316,#dc2626)}
+  .arrow{font-size:92px;line-height:1;font-weight:900}
+  .dir{font-size:40px;font-weight:900;letter-spacing:.04em;margin-top:2px}
+  .exp{font-size:17px;opacity:.9;margin-top:4px}
+  .ring{position:relative;width:150px;height:150px;margin:0 auto}
+  .ring svg{transform:rotate(-90deg)}
+  .ring .t{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center}
+  .ring .t b{font-size:34px;font-variant-numeric:tabular-nums}
+  .ring .t span{font-size:13px;color:var(--muted)}
+  .row{display:flex;gap:10px}
+  .tile{flex:1;background:var(--card);border-radius:16px;padding:12px;text-align:center}
+  .tile b{display:block;font-size:22px}
+  .tile span{font-size:12px;color:var(--muted)}
+  .res{border-radius:16px;padding:14px;text-align:center;font-size:20px;font-weight:800;display:none}
+  .res.w{display:block;background:#123d26;color:#86efac}
+  .res.l{display:block;background:#4a1518;color:#fca5a5}
+  .res.t{display:block;background:#2b3440;color:#cbd5e1}
+  .note{font-size:12px;color:var(--muted);text-align:center;line-height:1.45}
+  .wait{display:none;text-align:center;padding:60px 10px}
+  .wait .dot{font-size:48px;animation:p 1.4s infinite}
+  @keyframes p{50%{opacity:.3}}
+</style>
+</head>
+<body>
+<div class="wrap" id="sig">
+  <div class="top"><span id="time"></span><span>Честные сигналы</span></div>
+  <div class="pair" id="pair">EUR/AUD</div>
+  <div class="kind" id="kind">💱 Валюта</div>
+  <div class="big" id="big">
+    <div class="arrow" id="arrow">⬆</div>
+    <div class="dir" id="dir">ВВЕРХ</div>
+    <div class="exp" id="exp">Сделка на 5 минут</div>
+  </div>
+  <div class="ring">
+    <svg width="150" height="150"><circle cx="75" cy="75" r="66" stroke="#2b3a4a" stroke-width="10" fill="none"/>
+      <circle id="arc" cx="75" cy="75" r="66" stroke="#60a5fa" stroke-width="10" fill="none" stroke-linecap="round"
+              stroke-dasharray="414.7" stroke-dashoffset="0"/></svg>
+    <div class="t"><b id="left">5:00</b><span id="lefttxt">до итога</span></div>
+  </div>
+  <div class="row">
+    <div class="tile"><b id="acc">🎯 63%</b><span>точность схемы</span></div>
+    <div class="tile"><b id="n">158</b><span>сделок в истории</span></div>
+  </div>
+  <div class="res" id="res"></div>
+  <div class="note" id="scheme"></div>
+  <div class="note">Входите сразу, в первые 10–20 секунд. Опоздали больше чем на минуту — пропустите.<br>
+    Обычная пара, не OTC. Ставка — не больше 1–2% депозита, без удвоения после проигрыша.<br>
+    Сигнал по правилам бота на основе прошлых сделок. Не гарантия и не финансовый совет.</div>
+</div>
+<div class="wait" id="waitbox"><div class="dot">⏳</div><h2>Ожидайте</h2><p class="note">Бот ищет для вас подходящую сделку…</p></div>
+<script>
+(function(){
+  var tg = window.Telegram && Telegram.WebApp;
+  try { tg && tg.ready(); tg && tg.expand(); } catch(e){}
+  var q = {};
+  (location.hash.slice(1) || location.search.slice(1)).split("&").forEach(function(kv){
+    if(!kv) return; var i = kv.indexOf("="); q[decodeURIComponent(kv.slice(0,i))] = decodeURIComponent(kv.slice(i+1));
+  });
+  var demo = !q.p;
+  if (q.wait) { document.getElementById("sig").style.display="none"; document.getElementById("waitbox").style.display="block"; return; }
+  var now = Date.now()/1000;
+  var p = q.p || "EUR/AUD", d = +(q.d || 1), wr = +(q.wr || 63), n = +(q.n || 158), e = +(q.e || 5);
+  var t0 = +(q.t0 || now), end = +(q.end || (now + e*60)), res = q.res || "";
+  var $ = function(id){return document.getElementById(id)};
+  $("pair").textContent = p;
+  $("kind").textContent = /USDT$/.test(p) ? "🪙 Крипта" : (/XAU/.test(p) ? "🥇 Золото" : "💱 Валюта");
+  $("big").className = "big " + (d > 0 ? "up" : "dn");
+  $("arrow").textContent = d > 0 ? "⬆" : "⬇";
+  $("dir").textContent = d > 0 ? "ВВЕРХ" : "ВНИЗ";
+  $("exp").textContent = "Сделка на " + e + " мин";
+  $("acc").textContent = (wr < 60 ? "🧨 " : "🎯 ") + wr + "%";
+  $("n").textContent = n;
+  if (q.s) $("scheme").textContent = "Схема: " + q.s;
+  var pad = function(x){return (x<10?"0":"")+x};
+  var hm = function(ts){var t=new Date(ts*1000);return pad(t.getHours())+":"+pad(t.getMinutes())};
+  $("time").textContent = "вход " + hm(t0) + " · итог " + hm(end) + (demo ? " · пример" : "");
+  if (res) {
+    var r = $("res"); r.className = "res " + res;
+    r.textContent = res === "w" ? "✅ Угадал" + (q.px ? " · " + q.px : "") :
+                    res === "l" ? "❌ Не угадал" + (q.px ? " · " + q.px : "") : "⚪ Цена не изменилась — возврат";
+  }
+  var L = 414.7, total = Math.max(60, end - t0);
+  function tick(){
+    var left = Math.max(0, Math.round(end - Date.now()/1000));
+    $("left").textContent = Math.floor(left/60) + ":" + pad(left%60);
+    $("lefttxt").textContent = left ? "до итога" : (res ? "сделка закрыта" : "ждём итог от бота");
+    $("arc").setAttribute("stroke-dashoffset", String(L * (1 - left/total)));
+    $("arc").setAttribute("stroke", left > 30 ? "#60a5fa" : "#f59e0b");
+  }
+  tick(); setInterval(tick, 1000);
+})();
+</script>
+</body>
+</html>
