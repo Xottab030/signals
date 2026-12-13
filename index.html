@@ -32,6 +32,10 @@
   .res.w{display:block;background:#123d26;color:#86efac}
   .res.l{display:block;background:#4a1518;color:#fca5a5}
   .res.t{display:block;background:#2b3440;color:#cbd5e1}
+  .go{border-radius:14px;padding:12px;text-align:center;font-size:19px;font-weight:800}
+  .go.ok{background:#14532d;color:#bbf7d0}
+  .go.late{background:#7f1d1d;color:#fecaca}
+  .go.hide{display:none}
   .note{font-size:12px;color:var(--muted);text-align:center;line-height:1.45}
   .wait{display:none;text-align:center;padding:60px 10px}
   .wait .dot{font-size:48px;animation:p 1.4s infinite}
@@ -48,6 +52,7 @@
     <div class="dir" id="dir">ВВЕРХ</div>
     <div class="exp" id="exp">Сделка на 5 минут</div>
   </div>
+  <div class="go hide" id="go"></div>
   <div class="ring">
     <svg width="150" height="150"><circle cx="75" cy="75" r="66" stroke="#2b3a4a" stroke-width="10" fill="none"/>
       <circle id="arc" cx="75" cy="75" r="66" stroke="#60a5fa" stroke-width="10" fill="none" stroke-linecap="round"
@@ -103,8 +108,14 @@
                     res === "l" ? "❌ Не угадал" + (q.px ? " · " + q.px : "") : "⚪ Цена не изменилась — возврат";
   }
   var L = 414.7, total = Math.max(60, end - t0);
+  var LATE = 25;                          // сколько секунд после начала минуты входа ещё можно входить
   function tick(){
-    var left = Math.max(0, Math.round(end - Date.now()/1000));
+    var nowS = Date.now()/1000;
+    var left = Math.max(0, Math.round(end - nowS));
+    var go = $("go"), since = nowS - t0;
+    if (res || left === 0) go.className = "go hide";
+    else if (since <= LATE) { go.className = "go ok"; go.textContent = "✅ Успеваете · ещё " + Math.max(0, Math.ceil(LATE - since)) + " с"; }
+    else { go.className = "go late"; go.textContent = "⌛ Поздно — пропустите"; }
     $("left").textContent = Math.floor(left/60) + ":" + pad(left%60);
     $("lefttxt").textContent = left ? "до итога" : (res ? "сделка закрыта" : "ждём итог от бота");
     $("arc").setAttribute("stroke-dashoffset", String(L * (1 - left/total)));
