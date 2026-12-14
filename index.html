@@ -72,8 +72,8 @@
     <div class="t"><b id="left">5:00</b><span id="lefttxt">до итога</span></div>
   </div>
   <div class="row">
-    <div class="tile"><b id="acc">🎯 63%</b><span>точность схемы</span></div>
-    <div class="tile"><b id="n">158</b><span>сделок в истории</span></div>
+    <div class="tile"><b id="acc">🎯 63%</b><span>честная точность</span></div>
+    <div class="tile"><b id="n">158</b><span>проверено новых сделок</span></div>
   </div>
   <div class="res" id="res"></div>
   <div class="acts" id="acts">
@@ -153,7 +153,7 @@
     $("big").className = "big " + (d._d > 0 ? "up" : "dn");
     $("arrow").textContent = d._d > 0 ? "⬆" : "⬇";
     $("dir").textContent = d._d > 0 ? "ВВЕРХ" : "ВНИЗ";
-    $("exp").textContent = "Сделка на " + d._e + " мин";
+    $("exp").textContent = "Сделка на " + d._e + " мин" + (d.st ? " · ставка $" + d.st : "");
     $("acc").textContent = (wr < 60 ? "🧨 " : "🎯 ") + wr + "%";
     $("n").textContent = d.n || 158;
     $("scheme").textContent = d.s ? "Схема: " + d.s : "";
