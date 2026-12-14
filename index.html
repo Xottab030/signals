@@ -38,6 +38,15 @@
   .go.late{background:#7f1d1d;color:#fecaca}
   .go.hide{display:none}
   .go.info{background:#1e3a5f;color:#bfdbfe;font-size:16px;font-weight:700}
+  .acts{display:none;flex-direction:column;gap:10px}
+  .brow{display:flex;gap:8px}
+  .btn{flex:1;border:0;border-radius:14px;padding:14px 8px;font:inherit;font-size:16px;font-weight:800;color:#fff;cursor:pointer}
+  .btn:active{transform:scale(.97)}
+  .btn.w{background:#15803d}.btn.l{background:#b91c1c}.btn.t{background:#475569;flex:.6}
+  .btn.next{background:#2563eb;font-size:19px;padding:16px}
+  .btn.dim{opacity:.35}
+  .btn.on{outline:3px solid #fff}
+  .bq{font-size:13px;color:var(--muted);text-align:center}
   .note{font-size:12px;color:var(--muted);text-align:center;line-height:1.45}
   .wait{display:none;text-align:center;padding:60px 10px}
   .wait .dot{font-size:48px;animation:p 1.4s infinite}
@@ -46,7 +55,7 @@
 </head>
 <body>
 <div class="wrap" id="sig">
-  <div class="top"><span id="time"></span><span>Честные сигналы</span></div>
+  <div class="top"><span id="time"></span><span id="live"></span></div>
   <div class="test" id="test">🧪 ТЕСТ — только для демо-счёта</div>
   <div class="pair" id="pair">EUR/AUD</div>
   <div class="kind" id="kind">💱 Валюта</div>
@@ -67,6 +76,17 @@
     <div class="tile"><b id="n">158</b><span>сделок в истории</span></div>
   </div>
   <div class="res" id="res"></div>
+  <div class="acts" id="acts">
+    <div id="brk">
+      <div class="bq" id="bq">Как закрылась сделка у брокера?</div>
+      <div class="brow" style="margin-top:6px">
+        <button class="btn w" id="bw">🟢 Прибыль</button>
+        <button class="btn l" id="bl">🔴 Минус</button>
+        <button class="btn t" id="bt">⚪ Возврат</button>
+      </div>
+    </div>
+    <button class="btn next" id="bnext">⏭ Новая сделка</button>
+  </div>
   <div class="note" id="scheme"></div>
   <div class="note">Входите сразу, в первые 10–20 секунд. Опоздали больше чем на минуту — пропустите.<br>
     Обычная пара, не OTC. Ставка — не больше 1–2% депозита, без удвоения после проигрыша.<br>
@@ -77,56 +97,140 @@
 (function(){
   var tg = window.Telegram && Telegram.WebApp;
   try { tg && tg.ready(); tg && tg.expand(); } catch(e){}
+  var $ = function(id){ return document.getElementById(id); };
+  var pad = function(x){ return (x<10?"0":"")+x; };
+  var hm = function(ts){ var t=new Date(ts*1000); return pad(t.getHours())+":"+pad(t.getMinutes()); };
   var q = {};
   (location.hash.slice(1) || location.search.slice(1)).split("&").forEach(function(kv){
     if(!kv) return; var i = kv.indexOf("="); q[decodeURIComponent(kv.slice(0,i))] = decodeURIComponent(kv.slice(i+1));
   });
-  var demo = !q.p;
-  if (q.wait) {
-    document.getElementById("sig").style.display="none";
-    var wb = document.getElementById("waitbox"); wb.style.display="block";
-    if (q.stop) wb.innerHTML = '<div class="dot">🛑</div><h2>Стоп на сегодня</h2><p class="note">Несколько проигрышей подряд. Лучше остановиться и не отыгрываться.<br>Сигналы снова будут завтра с 00:00.</p>';
-    else if (q.closed) wb.querySelector("p").innerHTML = "Бот ищет для вас подходящую сделку…<br>Сейчас выходные — валютный рынок откроется в понедельник в 00:00.";
-    return;
+  var live = q.live || "", relay = q.relay || "https://ntfy.sh", online = false, cur = {}, lastTs = +(q.ts || 0);
+  var WAIT_HTML = $("waitbox").innerHTML, L = 414.7, LATE = 25, off = 0;
+  var nowSec = function(){ return Date.now()/1000 + off; };     // время, сверенное с сервером
+  function syncClock(serverT){
+    if (!serverT) return;
+    var o = serverT - Date.now()/1000;
+    if (Math.abs(o) > 1.5) off = o;
   }
-  var now = Date.now()/1000;
-  var p = q.p || "EUR/AUD", d = +(q.d || 1), wr = +(q.wr || 63), n = +(q.n || 158), e = +(q.e || 5);
-  var t0 = +(q.t0 || now), end = +(q.end || (now + e*60)), res = q.res || "";
-  var $ = function(id){return document.getElementById(id)};
-  $("pair").textContent = p;
-  if (q.test) $("test").style.display = "block";
-  $("kind").textContent = /USDT$/.test(p) ? "🪙 Крипта" : (/XAU/.test(p) ? "🥇 Золото" : "💱 Валюта");
-  $("big").className = "big " + (d > 0 ? "up" : "dn");
-  $("arrow").textContent = d > 0 ? "⬆" : "⬇";
-  $("dir").textContent = d > 0 ? "ВВЕРХ" : "ВНИЗ";
-  $("exp").textContent = "Сделка на " + e + " мин";
-  $("acc").textContent = (wr < 60 ? "🧨 " : "🎯 ") + wr + "%";
-  $("n").textContent = n;
-  if (q.s) $("scheme").textContent = "Схема: " + q.s;
-  var pad = function(x){return (x<10?"0":"")+x};
-  var hm = function(ts){var t=new Date(ts*1000);return pad(t.getHours())+":"+pad(t.getMinutes())};
-  $("time").textContent = "вход " + hm(t0) + " · итог " + hm(end) + (demo ? " · пример" : "");
-  if (res) {
-    var r = $("res"); r.className = "res " + res;
-    r.textContent = res === "w" ? "✅ Угадал" + (q.px ? " · " + q.px : "") :
-                    res === "l" ? "❌ Не угадал" + (q.px ? " · " + q.px : "") : "⚪ Цена не изменилась — возврат";
+  function cmd(a){
+    if (!live) return;
+    try {
+      fetch(relay + "/" + encodeURIComponent(live) + "-c", {method: "POST",
+            body: JSON.stringify({a: a, tid: cur.tid || ""})});
+    } catch(e){}
+    try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred("light"); } catch(e){}
   }
-  var L = 414.7, total = Math.max(60, end - t0);
-  var LATE = 25;                          // сколько секунд после начала минуты входа ещё можно входить
+  function pick(a){
+    if (!cur.tid) return;
+    cur.br = (cur.br === a) ? "" : a;
+    cmd(cur.br || "x"); buttons();
+  }
+
+  function liveMark(){
+    $("live").textContent = !live ? "" : (online ? "🟢 обновляется само" : "⚪ подключаюсь…");
+  }
+
+  function render(d){
+    cur = d;
+    if (d.wait) {
+      $("sig").style.display = "none";
+      var wb = $("waitbox"); wb.style.display = "block"; wb.innerHTML = WAIT_HTML;
+      $("acts").style.display = "none";
+      if (d.stop) wb.innerHTML = '<div class="dot">🛑</div><h2>Стоп на сегодня</h2><p class="note">Несколько проигрышей подряд. Лучше остановиться и не отыгрываться.<br>Сигналы снова будут завтра с 00:00.</p>';
+      else if (d.closed) wb.querySelector("p").innerHTML = "Бот ищет для вас подходящую сделку…<br>Сейчас выходные — валютный рынок откроется в понедельник в 00:00.";
+      else if (live) wb.querySelector("p").innerHTML = "Бот ищет для вас подходящую сделку…<br>Сигнал появится здесь сам — окно можно не закрывать.";
+      return;
+    }
+    $("waitbox").style.display = "none"; $("sig").style.display = "";
+    var now = nowSec(), p = d.p || "EUR/AUD";
+    d._demo = !d.p;
+    d._d = +(d.d || 1); d._e = +(d.e || 5);
+    d._t0 = +(d.t0 || now); d._end = +(d.end || (now + d._e*60));
+    var wr = +(d.wr || 63);
+    $("pair").textContent = p;
+    $("test").style.display = d.test ? "block" : "none";
+    $("kind").textContent = /USDT$/.test(p) ? "🪙 Крипта" : (/XAU/.test(p) ? "🥇 Золото" : "💱 Валюта");
+    $("big").className = "big " + (d._d > 0 ? "up" : "dn");
+    $("arrow").textContent = d._d > 0 ? "⬆" : "⬇";
+    $("dir").textContent = d._d > 0 ? "ВВЕРХ" : "ВНИЗ";
+    $("exp").textContent = "Сделка на " + d._e + " мин";
+    $("acc").textContent = (wr < 60 ? "🧨 " : "🎯 ") + wr + "%";
+    $("n").textContent = d.n || 158;
+    $("scheme").textContent = d.s ? "Схема: " + d.s : "";
+    $("time").textContent = "вход " + hm(d._t0) + " · итог " + hm(d._end) + (d._demo ? " · пример" : "");
+    var r = $("res");
+    if (d.res) {
+      r.className = "res " + d.res;
+      r.textContent = d.res === "w" ? "✅ Угадал" + (d.px ? " · " + d.px : "") :
+                      d.res === "l" ? "❌ Не угадал" + (d.px ? " · " + d.px : "") : "⚪ Цена не изменилась — возврат";
+      try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(d.res === "w" ? "success" : d.res === "l" ? "error" : "warning"); } catch(e){}
+    } else { r.className = "res"; r.textContent = ""; }
+    tick();
+  }
+
+  function buttons(){
+    var show = !!live && !cur.wait && !cur._demo;
+    $("acts").style.display = show ? "flex" : "none";
+    if (!show) return;
+    var ended = !!cur.res || nowSec() >= cur._end;
+    $("brk").style.display = (ended && cur.tid) ? "" : "none";
+    ["w","l","t"].forEach(function(k){
+      var b = $("b" + k);
+      b.className = "btn " + k + (cur.br ? (cur.br === k ? " on" : " dim") : "");
+    });
+    $("bq").textContent = cur.br ? "Отмечено ✓ — нажмите ещё раз, чтобы снять" : "Как закрылась сделка у брокера?";
+  }
+  $("bw").onclick = function(){ pick("w"); };
+  $("bl").onclick = function(){ pick("l"); };
+  $("bt").onclick = function(){ pick("t"); };
+  $("bnext").onclick = function(){
+    cmd("next");
+    render({wait: 1, ts: lastTs});      // сразу «Ожидайте», новый сигнал придёт сам
+  };
+
   function tick(){
-    var nowS = Date.now()/1000;
-    var left = Math.max(0, Math.round(end - nowS));
-    var go = $("go"), since = nowS - t0;
+    if (cur.wait || !cur._end) return;
+    var nowS = nowSec(), res = cur.res || "";
+    var left = Math.max(0, Math.round(cur._end - nowS)), total = Math.max(60, cur._end - cur._t0);
+    var go = $("go"), since = nowS - cur._t0;
     if (res) go.className = "go hide";
-    else if (left === 0) { go.className = "go info"; go.textContent = "📩 Итог уже в чате. Закройте это окно и откройте сигнал снова кнопкой под сообщением"; }
+    else if (left === 0) {
+      go.className = "go info";
+      go.textContent = (live && online) ? "⏳ Итог появится здесь сам через 1–2 минуты"
+                                         : "📩 Итог уже в чате. Закройте это окно и откройте сигнал снова кнопкой под сообщением";
+    }
     else if (since <= LATE) { go.className = "go ok"; go.textContent = "✅ Успеваете · ещё " + Math.max(0, Math.ceil(LATE - since)) + " с"; }
     else { go.className = "go late"; go.textContent = "⌛ Поздно — пропустите"; }
     $("left").textContent = Math.floor(left/60) + ":" + pad(left%60);
     $("lefttxt").textContent = left ? "до итога" : (res ? "сделка закрыта" : "ждём итог от бота");
     $("arc").setAttribute("stroke-dashoffset", String(L * (1 - left/total)));
     $("arc").setAttribute("stroke", left > 30 ? "#60a5fa" : "#f59e0b");
+    buttons();
   }
-  tick(); setInterval(tick, 1000);
+
+  function apply(txt){
+    try {
+      var d = JSON.parse(txt);
+      if (!d || typeof d !== "object") return;
+      if (+(d.ts || 0) && +(d.ts) < lastTs) return;   // старое сообщение — пропускаем
+      lastTs = +(d.ts || lastTs);
+      render(d);
+    } catch(e){}
+  }
+
+  function connect(){
+    if (!live || !window.EventSource) return;
+    var es = new EventSource(relay + "/" + encodeURIComponent(live) + "/sse?since=latest");
+    es.onopen = function(){ online = true; liveMark(); tick(); };
+    es.onmessage = function(ev){
+      try { var m = JSON.parse(ev.data); syncClock(m.time); if (m.event === "message" || m.message) apply(m.message); } catch(e){}
+    };
+    es.addEventListener("keepalive", function(ev){ try { syncClock(JSON.parse(ev.data).time); } catch(e){} });
+    es.onerror = function(){ online = false; liveMark(); };   // браузер переподключится сам
+  }
+
+  render(q); liveMark(); connect();
+  setInterval(tick, 1000);
 })();
 </script>
 </body>
