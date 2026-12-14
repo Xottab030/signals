@@ -110,7 +110,7 @@
   function syncClock(serverT){
     if (!serverT) return;
     var o = serverT - Date.now()/1000;
-    if (Math.abs(o) > 1.5) off = o;
+    if (Math.abs(o) > 1.5 && Math.abs(o) < 120) off = o;   // больше 2 минут — это не часы телефона, а ошибка: не трогаем
   }
   function cmd(a){
     if (!live) return;
@@ -192,6 +192,7 @@
     if (cur.wait || !cur._end) return;
     var nowS = nowSec(), res = cur.res || "";
     var left = Math.max(0, Math.round(cur._end - nowS)), total = Math.max(60, cur._end - cur._t0);
+    if (nowS < cur._t0) left = Math.round(cur._end - nowS);
     var go = $("go"), since = nowS - cur._t0;
     if (res) go.className = "go hide";
     else if (left === 0) {
@@ -199,11 +200,12 @@
       go.textContent = (live && online) ? "⏳ Итог появится здесь сам через 1–2 минуты"
                                          : "📩 Итог уже в чате. Закройте это окно и откройте сигнал снова кнопкой под сообщением";
     }
-    else if (since <= LATE) { go.className = "go ok"; go.textContent = "✅ Успеваете · ещё " + Math.max(0, Math.ceil(LATE - since)) + " с"; }
+    else if (since < 0) { go.className = "go info"; go.textContent = "⏳ Вход через " + Math.ceil(-since) + " с — ждите начала свечи (" + hm(cur._t0) + ")"; }
+    else if (since <= LATE) { go.className = "go ok"; go.textContent = "✅ Входите сейчас · ещё " + Math.max(0, Math.ceil(LATE - since)) + " с"; }
     else { go.className = "go late"; go.textContent = "⌛ Поздно — пропустите"; }
     $("left").textContent = Math.floor(left/60) + ":" + pad(left%60);
     $("lefttxt").textContent = left ? "до итога" : (res ? "сделка закрыта" : "ждём итог от бота");
-    $("arc").setAttribute("stroke-dashoffset", String(L * (1 - left/total)));
+    $("arc").setAttribute("stroke-dashoffset", String(L * (1 - Math.min(1, left/total))));
     $("arc").setAttribute("stroke", left > 30 ? "#60a5fa" : "#f59e0b");
     buttons();
   }
@@ -223,9 +225,13 @@
     var es = new EventSource(relay + "/" + encodeURIComponent(live) + "/sse?since=latest");
     es.onopen = function(){ online = true; liveMark(); tick(); };
     es.onmessage = function(ev){
-      try { var m = JSON.parse(ev.data); syncClock(m.time); if (m.event === "message" || m.message) apply(m.message); } catch(e){}
+      // время сообщения — это время ОТПРАВКИ сигнала, а не текущее: по нему часы не сверяем
+      try { var m = JSON.parse(ev.data); if (m.event === "message" || m.message) apply(m.message); } catch(e){}
     };
-    es.addEventListener("keepalive", function(ev){ try { syncClock(JSON.parse(ev.data).time); } catch(e){} });
+    // текущее время сервера приходит в служебных событиях «open» и «keepalive» — сверяем часы только по ним
+    var sync = function(ev){ try { if (ev && ev.data) syncClock(JSON.parse(ev.data).time); } catch(e){} };
+    es.addEventListener("keepalive", sync);
+    es.addEventListener("open", sync);
     es.onerror = function(){ online = false; liveMark(); };   // браузер переподключится сам
   }
 
