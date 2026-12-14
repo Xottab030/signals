@@ -37,6 +37,7 @@
   .go.ok{background:#14532d;color:#bbf7d0}
   .go.late{background:#7f1d1d;color:#fecaca}
   .go.hide{display:none}
+  .go.info{background:#1e3a5f;color:#bfdbfe;font-size:16px;font-weight:700}
   .note{font-size:12px;color:var(--muted);text-align:center;line-height:1.45}
   .wait{display:none;text-align:center;padding:60px 10px}
   .wait .dot{font-size:48px;animation:p 1.4s infinite}
@@ -116,7 +117,8 @@
     var nowS = Date.now()/1000;
     var left = Math.max(0, Math.round(end - nowS));
     var go = $("go"), since = nowS - t0;
-    if (res || left === 0) go.className = "go hide";
+    if (res) go.className = "go hide";
+    else if (left === 0) { go.className = "go info"; go.textContent = "📩 Итог уже в чате. Закройте это окно и откройте сигнал снова кнопкой под сообщением"; }
     else if (since <= LATE) { go.className = "go ok"; go.textContent = "✅ Успеваете · ещё " + Math.max(0, Math.ceil(LATE - since)) + " с"; }
     else { go.className = "go late"; go.textContent = "⌛ Поздно — пропустите"; }
     $("left").textContent = Math.floor(left/60) + ":" + pad(left%60);
