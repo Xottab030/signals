@@ -28,6 +28,13 @@
   .tile{flex:1;background:var(--card);border-radius:16px;padding:12px;text-align:center}
   .tile b{display:block;font-size:22px}
   .tile span{font-size:12px;color:var(--muted)}
+  .alts{display:none;gap:8px;overflow-x:auto;padding:2px 0 4px;margin-top:-4px;scrollbar-width:none;-webkit-overflow-scrolling:touch}
+  .alts::-webkit-scrollbar{display:none}
+  .alts .lbl{flex:0 0 auto;align-self:center;color:var(--muted);font-size:12px}
+  .chip{flex:0 0 auto;background:var(--card);border-radius:12px;padding:6px 10px;font-size:13px;white-space:nowrap;border-left:3px solid var(--muted)}
+  .chip.up{border-left-color:var(--up)} .chip.dn{border-left-color:var(--dn)}
+  .chip b{font-weight:700} .chip i{font-style:normal;color:var(--muted);font-size:12px}
+  .chip.old{opacity:.35}
   .res{border-radius:16px;padding:14px;text-align:center;font-size:20px;font-weight:800;display:none}
   .res.w{display:block;background:#123d26;color:#86efac}
   .res.l{display:block;background:#4a1518;color:#fca5a5}
@@ -56,6 +63,7 @@
 <body>
 <div class="wrap" id="sig">
   <div class="top"><span id="time"></span><span id="live"></span></div>
+  <div class="alts" id="alts"></div>
   <div class="test" id="test">🧪 ТЕСТ — только для демо-счёта</div>
   <div class="pair" id="pair">EUR/AUD</div>
   <div class="kind" id="kind">💱 Валюта</div>
@@ -130,6 +138,25 @@
     $("live").textContent = !live ? "" : (online ? "🟢 обновляется само" : "⚪ подключаюсь…");
   }
 
+  // строка сверху: другие сигналы, которые бот видел вместе с этим (пара, направление, точность)
+  function alts(a){
+    var box = $("alts"), items = String(a || "").split(";").filter(Boolean);
+    if (!items.length) { box.style.display = "none"; box.innerHTML = ""; return; }
+    var h = '<span class="lbl">Ещё:</span>';
+    items.forEach(function(x){
+      var f = x.split("|"), up = +f[1] > 0, t0 = +f[4];
+      h += '<span class="chip ' + (up ? "up" : "dn") + '" data-t0="' + t0 + '"><b>' + f[0] + '</b> ' + (up ? "⬆" : "⬇") +
+           ' ' + (+f[2] < 60 ? "🧨" : "🎯") + f[2] + '% <i>· ' + f[3] + ' мин · ' + hm(t0) + '</i></span>';
+    });
+    box.innerHTML = h; box.style.display = "flex"; altsAge();
+  }
+  function altsAge(){
+    var n = nowSec();
+    [].forEach.call(document.querySelectorAll("#alts .chip"), function(c){
+      c.className = c.className.replace(/ old/, "") + (n - +c.getAttribute("data-t0") > LATE ? " old" : "");
+    });
+  }
+
   function render(d){
     cur = d;
     if (d.wait) {
@@ -157,6 +184,7 @@
     $("acc").textContent = (wr < 60 ? "🧨 " : "🎯 ") + wr + "%";
     $("n").textContent = d.n || 158;
     $("scheme").textContent = d.s ? "Схема: " + d.s : "";
+    alts(d.alt);
     $("time").textContent = "вход " + hm(d._t0) + " · итог " + hm(d._end) + (d._demo ? " · пример" : "");
     var r = $("res");
     if (d.res) {
@@ -190,6 +218,7 @@
 
   function tick(){
     if (cur.wait || !cur._end) return;
+    altsAge();
     var nowS = nowSec(), res = cur.res || "";
     var left = Math.max(0, Math.round(cur._end - nowS)), total = Math.max(60, cur._end - cur._t0);
     if (nowS < cur._t0) left = Math.round(cur._end - nowS);
