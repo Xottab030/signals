@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
 <title>Честные сигналы</title>
 <script src="https://telegram.org/js/telegram-web-app.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5/dist/mqtt.min.js" async id="mqttjs"></script>
 <style>
   :root{--bg:#17212b;--card:#1f2c3a;--text:#f2f5f7;--muted:#8a9bab;--up:#22c55e;--dn:#ef4444;--warn:#f59e0b}
   *{box-sizing:border-box}
@@ -119,6 +120,7 @@
     if(!kv) return; var i = kv.indexOf("="); q[decodeURIComponent(kv.slice(0,i))] = decodeURIComponent(kv.slice(i+1));
   });
   var live = q.live || "", relay = q.relay || "https://ntfy.sh", online = false, cur = {}, lastTs = +(q.ts || 0);
+  var mc = null, mqOn = false, mqUrl = q.mq || "wss://broker.emqx.io:8084/mqtt";
   var WAIT_HTML = $("waitbox").innerHTML, L = 414.7, LATE = 25, off = 0;
   var nowSec = function(){ return Date.now()/1000 + off; };     // время, сверенное с сервером
   function syncClock(serverT){
@@ -128,10 +130,12 @@
   }
   function cmd(a){
     if (!live) return;
-    try {
-      fetch(relay + "/" + encodeURIComponent(live) + "-c", {method: "POST",
-            body: JSON.stringify({a: a, tid: cur.tid || ""})});
-    } catch(e){}
+    var body = JSON.stringify({a: a, tid: cur.tid || ""});
+    if (mc && mc.connected) {                 // быстрый канал (MQTT) — мгновенно
+      try { mc.publish("honestsig/" + live + "/c", body); } catch(e){}
+    } else {                                   // запасной канал (ntfy)
+      try { fetch(relay + "/" + encodeURIComponent(live) + "-c", {method: "POST", body: body}); } catch(e){}
+    }
     try { tg && tg.HapticFeedback && tg.HapticFeedback.impactOccurred("light"); } catch(e){}
   }
   function pick(a){
@@ -147,8 +151,8 @@
     b.style.display = "flex";
     b.className = "autob" + (cur.fl ? " on" : "");
     $("autot").textContent = cur.fl ? "🔁 Автопоиск: вкл" : "Автопоиск: выкл";
-    $("dot").className = "dt" + (online ? " ok" : "");
-    b.title = online ? "Связь с ботом есть" : "Подключаюсь к боту…";
+    $("dot").className = "dt" + ((online || mqOn) ? " ok" : "");
+    b.title = mqOn ? "Связь с ботом есть (быстрый канал)" : (online ? "Связь с ботом есть" : "Подключаюсь к боту…");
   }
 
   // строка сверху: другие сигналы, которые бот видел вместе с этим (пара, направление, точность)
@@ -285,7 +289,25 @@
     es.onerror = function(){ online = false; liveMark(); };   // браузер переподключится сам
   }
 
-  render(q); liveMark(); connect();
+  // быстрый канал: MQTT через WebSocket. Брокер хранит последнее состояние — при открытии оно приходит сразу.
+  function connectMq(){
+    if (!live || mc) return;
+    if (!window.mqtt) { var sc = $("mqttjs"); if (sc) sc.addEventListener("load", connectMq); return; }
+    try {
+      mc = mqtt.connect(mqUrl, {clientId: "honestsig-app-" + Math.random().toString(16).slice(2, 10),
+                                clean: true, reconnectPeriod: 1500, connectTimeout: 8000, keepalive: 30});
+      mc.on("connect", function(){ mqOn = true; liveMark(); mc.subscribe("honestsig/" + live); });
+      mc.on("message", function(t, m){ apply(m.toString()); });
+      mc.on("close", function(){ mqOn = false; liveMark(); });
+      mc.on("offline", function(){ mqOn = false; liveMark(); });
+    } catch(e){ mc = null; }
+  }
+  // приложение снова на экране (телефон разблокировали, вернулись из другого окна) — сразу переподключаемся
+  document.addEventListener("visibilitychange", function(){
+    if (!document.hidden && mc && !mc.connected) { try { mc.reconnect(); } catch(e){} }
+  });
+
+  render(q); liveMark(); connect(); connectMq();
   setInterval(tick, 1000);
 })();
 </script>
