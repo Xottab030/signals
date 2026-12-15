@@ -55,12 +55,18 @@
   .btn.on{outline:3px solid #fff}
   .bq{font-size:13px;color:var(--muted);text-align:center}
   .note{font-size:12px;color:var(--muted);text-align:center;line-height:1.45}
+  .autob{position:fixed;top:12px;right:12px;z-index:5;border:0;border-radius:999px;padding:7px 12px;font:600 13px/1 inherit;
+         background:#2b3a4a;color:var(--muted);cursor:pointer;display:flex;align-items:center;gap:6px}
+  .autob.on{background:#14532d;color:#bbf7d0}
+  .autob .dt{width:8px;height:8px;border-radius:50%;background:#64748b}
+  .autob .dt.ok{background:var(--up)}
   .wait{display:none;text-align:center;padding:60px 10px}
   .wait .dot{font-size:48px;animation:p 1.4s infinite}
   @keyframes p{50%{opacity:.3}}
 </style>
 </head>
 <body>
+<button class="autob" id="autob" style="display:none"><span class="dt" id="dot"></span><span id="autot">Автопоиск</span></button>
 <div class="wrap" id="sig">
   <div class="top"><span id="time"></span><span id="live"></span></div>
   <div class="alts" id="alts"></div>
@@ -134,8 +140,15 @@
     cmd(cur.br || "x"); buttons();
   }
 
+  // кнопка «Автопоиск» справа сверху: включает поток сигналов в боте (точка — есть ли связь с ботом)
   function liveMark(){
-    $("live").textContent = !live ? "" : (online ? "🟢 обновляется само" : "⚪ подключаюсь…");
+    var b = $("autob");
+    if (!live) { b.style.display = "none"; return; }
+    b.style.display = "flex";
+    b.className = "autob" + (cur.fl ? " on" : "");
+    $("autot").textContent = cur.fl ? "🔁 Автопоиск: вкл" : "Автопоиск: выкл";
+    $("dot").className = "dt" + (online ? " ok" : "");
+    b.title = online ? "Связь с ботом есть" : "Подключаюсь к боту…";
   }
 
   // строка сверху: другие сигналы, которые бот видел вместе с этим (пара, направление, точность)
@@ -157,8 +170,17 @@
     });
   }
 
+  $("autob").onclick = function(){
+    var on = !cur.fl;
+    cmd(on ? "flow_on" : "flow_off");
+    cur.fl = on ? 1 : "";
+    liveMark();
+    if (on && !cur.tid && !cur.wait) render({wait: 1, fl: 1, ts: lastTs});
+  };
+
   function render(d){
     cur = d;
+    liveMark();
     if (d.wait) {
       $("sig").style.display = "none";
       var wb = $("waitbox"); wb.style.display = "block"; wb.innerHTML = WAIT_HTML;
@@ -213,7 +235,7 @@
   $("bt").onclick = function(){ pick("t"); };
   $("bnext").onclick = function(){
     cmd("next");
-    render({wait: 1, ts: lastTs});      // сразу «Ожидайте», новый сигнал придёт сам
+    render({wait: 1, fl: cur.fl, ts: lastTs});      // сразу «Ожидайте», новый сигнал придёт сам
   };
 
   function tick(){
