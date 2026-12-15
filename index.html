@@ -161,8 +161,8 @@
     var r = $("res");
     if (d.res) {
       r.className = "res " + d.res;
-      r.textContent = d.res === "w" ? "✅ Угадал" + (d.px ? " · " + d.px : "") :
-                      d.res === "l" ? "❌ Не угадал" + (d.px ? " · " + d.px : "") : "⚪ Цена не изменилась — возврат";
+      r.textContent = d.res === "w" ? "🟢 У брокера: плюс" :
+                      d.res === "l" ? "🔴 У брокера: минус" : "⚪ У брокера: возврат";
       try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred(d.res === "w" ? "success" : d.res === "l" ? "error" : "warning"); } catch(e){}
     } else { r.className = "res"; r.textContent = ""; }
     tick();
@@ -197,14 +197,13 @@
     if (res) go.className = "go hide";
     else if (left === 0) {
       go.className = "go info";
-      go.textContent = (live && online) ? "⏳ Итог появится здесь сам через 1–2 минуты"
-                                         : "📩 Итог уже в чате. Закройте это окно и откройте сигнал снова кнопкой под сообщением";
+      go.textContent = "🏁 Сделка закрыта — отметьте ниже, как она закрылась у брокера";
     }
     else if (since < 0) { go.className = "go info"; go.textContent = "⏳ Вход через " + Math.ceil(-since) + " с — ждите начала свечи (" + hm(cur._t0) + ")"; }
     else if (since <= LATE) { go.className = "go ok"; go.textContent = "✅ Входите сейчас · ещё " + Math.max(0, Math.ceil(LATE - since)) + " с"; }
     else { go.className = "go late"; go.textContent = "⌛ Поздно — пропустите"; }
     $("left").textContent = Math.floor(left/60) + ":" + pad(left%60);
-    $("lefttxt").textContent = left ? "до итога" : (res ? "сделка закрыта" : "ждём итог от бота");
+    $("lefttxt").textContent = left ? "до итога" : (res ? "сделка закрыта" : "сделка закрыта · отметьте итог у брокера");
     $("arc").setAttribute("stroke-dashoffset", String(L * (1 - Math.min(1, left/total))));
     $("arc").setAttribute("stroke", left > 30 ? "#60a5fa" : "#f59e0b");
     buttons();
