@@ -43,6 +43,16 @@
   .chip .mk{margin-left:4px}
   .back{display:none;width:100%;margin:2px 0 6px;border:0;border-radius:12px;padding:10px;font:600 14px/1 inherit;
         background:#334155;color:#fff;cursor:pointer}
+  .histb{display:none;width:calc(100% - 32px);max-width:480px;margin:10px auto 24px;border:0;border-radius:14px;padding:12px;
+         font:700 15px/1 inherit;background:#1e293b;color:#e2e8f0;cursor:pointer}
+  .hist{display:none;position:fixed;inset:0;z-index:20;background:var(--bg,#0f172a);overflow-y:auto;padding:54px 14px 30px}
+  .hist h3{margin:4px 0 4px;font-size:18px} .hist .sub{color:var(--muted);font-size:13px;margin-bottom:10px}
+  .hist .x{position:fixed;top:10px;right:12px;border:0;border-radius:999px;padding:8px 12px;background:#334155;color:#fff;font:600 14px/1 inherit}
+  .hrow{display:flex;align-items:center;gap:8px;background:var(--card);border-radius:12px;padding:9px 10px;margin-bottom:7px}
+  .hrow .hi{flex:1;font-size:14px} .hrow .hi i{font-style:normal;color:var(--muted);font-size:12px}
+  .hrow .hb{border:0;border-radius:10px;padding:8px 9px;font-size:15px;background:#334155;cursor:pointer;opacity:.55}
+  .hrow .hb.on{opacity:1;box-shadow:0 0 0 2px #fff inset}
+  .hrow .run{color:#fbbf24;font-size:13px}
   .partag{display:none;text-align:center;font-size:13px;color:#fbbf24;margin-top:-2px}
   .res{border-radius:16px;padding:14px;text-align:center;font-size:20px;font-weight:800;display:none}
   .res.w{display:block;background:#123d26;color:#86efac}
@@ -118,6 +128,11 @@
     Сигнал по правилам бота на основе прошлых сделок. Не гарантия и не финансовый совет.</div>
 </div>
 <div class="wait" id="waitbox"><div class="dot">⏳</div><h2>Ожидайте</h2><p class="note">Бот ищет для вас подходящую сделку…</p></div>
+<button class="histb" id="histb">📋 История сделок за сегодня</button>
+<div class="hist" id="hist"><button class="x" id="histx">✕ Закрыть</button>
+  <h3>📋 Сделки за сегодня</h3>
+  <div class="sub">Не успели отметить итог — нажмите здесь: 🟢 плюс · 🔴 минус · ⚪ возврат. Нажмите ещё раз, чтобы снять.</div>
+  <div id="hlist"></div></div>
 <script>
 (function(){
   var tg = window.Telegram && Telegram.WebApp;
@@ -139,9 +154,13 @@
     if (Math.abs(o) > 1.5 && Math.abs(o) < 120) off = o;   // больше 2 минут — это не часы телефона, а ошибка: не трогаем
   }
   function cmd(a){
-    if (!live) return;
     var o = {a: a, tid: cur.tid || ""};
     if (cur.par) { o.par = 1; o.p = cur.p; o.d = cur.d; o.t0 = cur.t0; o.e = cur.e; }
+    send(o);
+    if (cur.tid) { histMark(cur.tid, a === "x" ? "" : a, cur); }
+  }
+  function send(o){
+    if (!live) return;
     var body = JSON.stringify(o);
     if (mc && mc.connected) {                 // быстрый канал (MQTT) — мгновенно
       try { mc.publish("honestsig/" + live + "/c", body); } catch(e){}
@@ -171,11 +190,72 @@
 
   // строка сверху: другие сигналы, которые бот видел вместе с этим (пара, направление, точность)
   var seenImp = [], parMarks = {}, mainSig = null;
+
+  // ---------- история сделок за сегодня (от бота + открытые здесь параллельные) ----------
+  var botHist = [], localHist = {}, histKey = "hs_hist_" + (live || "x") + "_" + new Date().toDateString();
+  try { localHist = JSON.parse(localStorage.getItem(histKey) || "{}") || {}; } catch(e){ localHist = {}; }
+  function saveLocal(){ try { localStorage.setItem(histKey, JSON.stringify(localHist)); } catch(e){} }
+  function parseHist(h){
+    botHist = String(h || "").split(";").filter(Boolean).map(function(x){
+      var f = x.split("|");
+      return {p: f[0], d: +f[1], t0: +f[2], e: +f[3], br: f[4] || "", par: f[5] === "1", tid: f.slice(6).join("|")};
+    });
+  }
+  function histAll(){
+    var m = {}, out = [];
+    botHist.forEach(function(r){ m[r.tid] = r; });
+    Object.keys(localHist).forEach(function(k){
+      var r = localHist[k];
+      if (m[k]) { if (r.br !== undefined && r.at > (m[k].at || 0)) m[k].br = r.br; }
+      else m[k] = r;
+    });
+    Object.keys(m).forEach(function(k){ out.push(m[k]); });
+    out.sort(function(a, b){ return b.t0 - a.t0; });
+    return out;
+  }
+  function histMark(tid, br, src){
+    var r = localHist[tid] || {p: src.p, d: +src.d, t0: +src.t0, e: +src.e, par: !!src.par, tid: tid};
+    r.br = br; r.at = Date.now(); localHist[tid] = r; saveLocal();
+    if (src.par) parMarks[tid] = br;
+    if ($("hist").style.display === "block") drawHist();
+    histBtn();
+  }
+  function histBtn(){
+    var all = histAll(), n = all.length, open = all.filter(function(r){ return !r.br && nowSec() >= r.t0 + r.e * 60; }).length;
+    var b = $("histb"); b.style.display = live && n ? "block" : "none";
+    b.textContent = "📋 История сделок за сегодня (" + n + ")" + (open ? " · не отмечено: " + open : "");
+  }
+  function drawHist(){
+    var all = histAll(), n = nowSec(), h = "";
+    if (!all.length) h = '<div class="sub">Сегодня сделок пока не было.</div>';
+    all.forEach(function(r, i){
+      var up = r.d > 0, ended = n >= r.t0 + r.e * 60;
+      h += '<div class="hrow"><div class="hi"><b>' + hm(r.t0) + ' ' + r.p + '</b> ' + (r.d ? (up ? "⬆" : "⬇") : "") +
+           ' <i>· ' + (r.e || "?") + ' мин' + (r.par ? ' · 🔀 параллельная' : '') + '</i></div>';
+      if (!ended) h += '<span class="run">идёт…</span>';
+      else ["w", "l", "t"].forEach(function(k){
+        h += '<button class="hb' + (r.br === k ? " on" : "") + '" data-i="' + i + '" data-k="' + k + '">' +
+             ({w: "🟢", l: "🔴", t: "⚪"})[k] + '</button>';
+      });
+      h += '</div>';
+    });
+    $("hlist").innerHTML = h;
+    [].forEach.call(document.querySelectorAll("#hlist .hb"), function(b){
+      b.onclick = function(){
+        var r = all[+b.getAttribute("data-i")], k = b.getAttribute("data-k"), nb = r.br === k ? "" : k;
+        var o = {a: nb || "x", tid: r.tid};
+        if (r.par) { o.par = 1; o.p = r.p; o.d = r.d; o.t0 = r.t0; o.e = r.e; }
+        send(o); histMark(r.tid, nb, r);
+        if (cur.tid === r.tid) { cur.br = nb; buttons(); }
+      };
+    });
+  }
   // открыть параллельную сделку из строки «Ещё:» — со своим таймером и кнопками итога
   function openPar(x){
     var f = x.split("|"), ptid = f.slice(6).join("|"); if (!ptid) return;
     if (!cur.par) mainSig = cur;
     var e = +f[3], t0 = +f[4];
+    if (!localHist[ptid]) { localHist[ptid] = {p: f[0], d: +f[1], t0: t0, e: e, par: true, tid: ptid, br: "", at: 0}; saveLocal(); histBtn(); }
     render({p: f[0], d: +f[1], wr: +f[2], e: e, t0: t0, end: t0 + e * 60, tid: ptid, par: 1,
             s: "Параллельная сделка", n: "—", alt: (mainSig || cur).alt, fl: (mainSig || cur).fl, br: parMarks[ptid] || "",
             test: (mainSig || cur).test, ts: lastTs});
@@ -207,6 +287,10 @@
       c.className = c.className.replace(/ old/, "") + (n - +c.getAttribute("data-t0") > LATE ? " old" : "");
     });
   }
+
+  $("histb").onclick = function(){ drawHist(); $("hist").style.display = "block"; };
+  $("histx").onclick = function(){ $("hist").style.display = "none"; };
+  setInterval(function(){ histBtn(); if ($("hist").style.display === "block") drawHist(); }, 15000);
 
   $("back").onclick = function(){ if (mainSig) { var m = mainSig; mainSig = null; render(m); } };
 
@@ -308,6 +392,7 @@
       if (!d || typeof d !== "object") return;
       if (+(d.ts || 0) && +(d.ts) < lastTs) return;   // старое сообщение — пропускаем
       lastTs = +(d.ts || lastTs);
+      if (d.hist !== undefined) { parseHist(d.hist); histBtn(); if ($("hist").style.display === "block") drawHist(); }
       if (cur.par && mainSig && (d.tid === mainSig.tid || d.wait && !d.stop && !d.closed)) {
         mainSig = d;                                   // пока открыта параллельная — главную обновляем тихо
         if (d.alt) { cur.alt = d.alt; alts(d.alt); }
@@ -352,7 +437,8 @@
     if (!document.hidden && mc && !mc.connected) { try { mc.reconnect(); } catch(e){} }
   });
 
-  render(q); liveMark(); connect(); connectMq();
+  if (q.hist) parseHist(q.hist);
+  render(q); liveMark(); connect(); connectMq(); histBtn();
   setInterval(tick, 1000);
 })();
 </script>
