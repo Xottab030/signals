@@ -36,6 +36,14 @@
   .chip.up{border-left-color:var(--up)} .chip.dn{border-left-color:var(--dn)}
   .chip b{font-weight:700} .chip i{font-style:normal;color:var(--muted);font-size:12px}
   .chip.old{opacity:.35}
+  .chip.imp{background:#991b1b;color:#fff;box-shadow:0 0 0 1px #ef4444 inset}
+  .chip.imp i{color:#fecaca}
+  .chip{cursor:pointer}
+  .chip.sel{outline:2px solid #fff;outline-offset:1px}
+  .chip .mk{margin-left:4px}
+  .back{display:none;width:100%;margin:2px 0 6px;border:0;border-radius:12px;padding:10px;font:600 14px/1 inherit;
+        background:#334155;color:#fff;cursor:pointer}
+  .partag{display:none;text-align:center;font-size:13px;color:#fbbf24;margin-top:-2px}
   .res{border-radius:16px;padding:14px;text-align:center;font-size:20px;font-weight:800;display:none}
   .res.w{display:block;background:#123d26;color:#86efac}
   .res.l{display:block;background:#4a1518;color:#fca5a5}
@@ -72,6 +80,8 @@
   <div class="top"><span id="time"></span><span id="live"></span></div>
   <div class="alts" id="alts"></div>
   <div class="test" id="test">🧪 ТЕСТ — только для демо-счёта</div>
+  <button class="back" id="back">↩ К главной сделке</button>
+  <div class="partag" id="partag">🔀 Параллельная сделка из строки «Ещё:»</div>
   <div class="pair" id="pair">EUR/AUD</div>
   <div class="kind" id="kind">💱 Валюта</div>
   <div class="big" id="big">
@@ -130,7 +140,9 @@
   }
   function cmd(a){
     if (!live) return;
-    var body = JSON.stringify({a: a, tid: cur.tid || ""});
+    var o = {a: a, tid: cur.tid || ""};
+    if (cur.par) { o.par = 1; o.p = cur.p; o.d = cur.d; o.t0 = cur.t0; o.e = cur.e; }
+    var body = JSON.stringify(o);
     if (mc && mc.connected) {                 // быстрый канал (MQTT) — мгновенно
       try { mc.publish("honestsig/" + live + "/c", body); } catch(e){}
     } else {                                   // запасной канал (ntfy)
@@ -141,7 +153,9 @@
   function pick(a){
     if (!cur.tid) return;
     cur.br = (cur.br === a) ? "" : a;
+    if (cur.par) parMarks[cur.tid] = cur.br;
     cmd(cur.br || "x"); buttons();
+    if (cur.par) alts(cur.alt);
   }
 
   // кнопка «Автопоиск» справа сверху: включает поток сигналов в боте (точка — есть ли связь с ботом)
@@ -156,16 +170,36 @@
   }
 
   // строка сверху: другие сигналы, которые бот видел вместе с этим (пара, направление, точность)
+  var seenImp = [], parMarks = {}, mainSig = null;
+  // открыть параллельную сделку из строки «Ещё:» — со своим таймером и кнопками итога
+  function openPar(x){
+    var f = x.split("|"), ptid = f.slice(6).join("|"); if (!ptid) return;
+    if (!cur.par) mainSig = cur;
+    var e = +f[3], t0 = +f[4];
+    render({p: f[0], d: +f[1], wr: +f[2], e: e, t0: t0, end: t0 + e * 60, tid: ptid, par: 1,
+            s: "Параллельная сделка", n: "—", alt: (mainSig || cur).alt, fl: (mainSig || cur).fl, br: parMarks[ptid] || "",
+            test: (mainSig || cur).test, ts: lastTs});
+  }
   function alts(a){
     var box = $("alts"), items = String(a || "").split(";").filter(Boolean);
     if (!items.length) { box.style.display = "none"; box.innerHTML = ""; return; }
-    var h = '<span class="lbl">Ещё:</span>';
+    var h = '<span class="lbl">Ещё:</span>', newImp = false;
     items.forEach(function(x){
-      var f = x.split("|"), up = +f[1] > 0, t0 = +f[4];
-      h += '<span class="chip ' + (up ? "up" : "dn") + '" data-t0="' + t0 + '"><b>' + f[0] + '</b> ' + (up ? "⬆" : "⬇") +
+      var f = x.split("|"), up = +f[1] > 0, t0 = +f[4], imp = f[5] === "1", tid = f.slice(6).join("|");
+      if (imp && seenImp.indexOf(x) < 0) { seenImp.push(x); newImp = true; }
+      h += '<span class="chip ' + (up ? "up" : "dn") + (imp ? " imp" : "") + (cur.par && cur.tid === tid ? " sel" : "") +
+           '" data-x="' + x.replace(/"/g, "") + '" data-t0="' + t0 + '"><b>' +
+           (imp ? "❗ " : "") + f[0] + '</b> ' + (up ? "⬆" : "⬇") +
            ' ' + (+f[2] < 60 ? "🧨" : "🎯") + f[2] + '% <i>· ' + f[3] + ' мин · ' + hm(t0) + '</i></span>';
     });
     box.innerHTML = h; box.style.display = "flex"; altsAge();
+    [].forEach.call(box.querySelectorAll(".chip"), function(c){
+      var x = c.getAttribute("data-x"), f = x.split("|"), m = parMarks[f.slice(6).join("|")];
+      if (m) c.insertAdjacentHTML("beforeend", '<span class="mk">' + ({w: "🟢", l: "🔴", t: "⚪"})[m] + '</span>');
+      c.onclick = function(){ openPar(x); };
+    });
+    if (newImp) { try { navigator.vibrate && navigator.vibrate([120, 80, 120]); } catch(e){}
+                  try { tg && tg.HapticFeedback && tg.HapticFeedback.notificationOccurred("warning"); } catch(e){} }
   }
   function altsAge(){
     var n = nowSec();
@@ -173,6 +207,8 @@
       c.className = c.className.replace(/ old/, "") + (n - +c.getAttribute("data-t0") > LATE ? " old" : "");
     });
   }
+
+  $("back").onclick = function(){ if (mainSig) { var m = mainSig; mainSig = null; render(m); } };
 
   $("autob").onclick = function(){
     var on = !cur.fl;
@@ -195,6 +231,8 @@
       return;
     }
     $("waitbox").style.display = "none"; $("sig").style.display = "";
+    $("back").style.display = d.par && mainSig ? "block" : "none";
+    $("partag").style.display = d.par ? "block" : "none";
     var now = nowSec(), p = d.p || "EUR/AUD";
     d._demo = !d.p;
     d._d = +(d.d || 1); d._e = +(d.e || 5);
@@ -270,6 +308,13 @@
       if (!d || typeof d !== "object") return;
       if (+(d.ts || 0) && +(d.ts) < lastTs) return;   // старое сообщение — пропускаем
       lastTs = +(d.ts || lastTs);
+      if (cur.par && mainSig && (d.tid === mainSig.tid || d.wait && !d.stop && !d.closed)) {
+        mainSig = d;                                   // пока открыта параллельная — главную обновляем тихо
+        if (d.alt) { cur.alt = d.alt; alts(d.alt); }
+        cur.fl = d.fl; liveMark();
+        return;
+      }
+      mainSig = null;
       render(d);
     } catch(e){}
   }
